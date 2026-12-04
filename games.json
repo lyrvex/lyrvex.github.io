@@ -1,0 +1,15 @@
+{
+  "games": [
+    {
+      "slug": "haitsu-kirisame",
+      "title": "Haitsu Kirisame",
+      "jp": "ハイツ霧雨",
+      "genre": "Horror",
+      "duration": "ca. 20 Min.",
+      "controls": "Touch · Tastatur",
+      "added": "2026-12-04",
+      "description": "Drei Nachtschichten als Verwalter eines alten Wohnhauses. Eine Frau in 302 meldet sich jede Nacht, weil jemand vor ihrer Tür steht. Zwei Enden. Mit Kopfhörern spielen.",
+      "files": ["index.html", "cover.jpg"]
+    }
+  ]
+}

@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Lyrvex Games</title>
+<meta name="description" content="Kleine Browserspiele, die auch offline laufen.">
+<meta name="theme-color" content="#07090c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Lyrvex Games">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=VT323&family=Zen+Kaku+Gothic+New:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* Game portal: fixed top bar, collapsible category rail on the left, rows of 16:9 tiles in the main column */
+  --ink:#07090c;
+  --slab:#0f131a;
+  --slab2:#161b24;
+  --line:#232a36;
+  --mist:#e2e5e8;
+  --fog:#8c96a3;
+  --sodium:#d9a35b;
+  --sodium-ink:#1a1206;
+  --rain:#7fa6b8;
+  --ok:#7fbf8a;
+  --ui:'Zen Kaku Gothic New','Hiragino Sans','Yu Gothic','Noto Sans JP',system-ui,-apple-system,sans-serif;
+  --mono:'VT323','SF Mono','Courier New',monospace;
+  --bar:60px;
+  --rail:232px;
+  color-scheme:dark;
+}
+[hidden]{display:none!important}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--ink);color:var(--mist);font-family:var(--ui);-webkit-text-size-adjust:100%}
+body{min-height:100vh}
+a{color:inherit;text-decoration:none}
+button{font-family:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--sodium);outline-offset:2px}
+
+/* top bar */
+.top{position:fixed;inset:0 0 auto;height:calc(var(--bar) + env(safe-area-inset-top,0px));padding:env(safe-area-inset-top,0px) max(14px,env(safe-area-inset-right,0px)) 0 max(14px,env(safe-area-inset-left,0px));display:flex;align-items:center;gap:12px;background:rgba(7,9,12,.92);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line);z-index:20}
+.burger{width:40px;height:40px;border:0;background:none;border-radius:8px;display:grid;place-items:center;cursor:pointer;flex:none}
+.burger:hover{background:var(--slab2)}
+.burger span{display:block;width:18px;height:2px;background:var(--mist);box-shadow:0 6px 0 var(--mist),0 -6px 0 var(--mist)}
+.logo{display:flex;align-items:baseline;gap:8px;flex:none}
+.logo b{font-size:23px;font-weight:900;letter-spacing:.06em}
+.logo b::first-letter{color:var(--sodium)}
+.logo i{font-style:normal;font-family:var(--mono);font-size:22px;letter-spacing:.28em;color:var(--fog)}
+.search{flex:1;max-width:520px;margin:0 auto;position:relative;min-width:0}
+.search input{width:100%;height:40px;border-radius:20px;border:1px solid var(--line);background:var(--slab);color:var(--mist);font:inherit;font-size:15px;padding:0 16px 0 40px}
+.search input::placeholder{color:var(--fog)}
+.search svg{position:absolute;left:14px;top:50%;transform:translateY(-50%);width:16px;height:16px;stroke:var(--fog);fill:none;stroke-width:2}
+.status{flex:none;font-size:12px;color:var(--fog);display:flex;align-items:center;gap:6px;white-space:nowrap}
+.status::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--fog)}
+.status.ok{color:var(--ok)}.status.ok::before{background:var(--ok)}
+
+/* rail */
+.rail{position:fixed;top:calc(var(--bar) + env(safe-area-inset-top,0px));bottom:0;left:0;width:var(--rail);padding:14px 10px calc(20px + env(safe-area-inset-bottom,0px)) max(10px,env(safe-area-inset-left,0px));overflow-y:auto;border-right:1px solid var(--line);background:var(--ink);z-index:15;transition:transform .2s}
+.rail h4{font-family:var(--mono);font-weight:400;font-size:16px;letter-spacing:.2em;color:var(--fog);margin:18px 10px 6px}
+.rail a{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:8px;font-size:15px;font-weight:500;color:#c9ced5}
+.rail a:hover{background:var(--slab2);color:var(--mist)}
+.rail a.on{background:var(--slab2);color:var(--mist);box-shadow:inset 3px 0 0 var(--sodium)}
+.rail a .n{margin-left:auto;font-size:12px;color:var(--fog);font-variant-numeric:tabular-nums}
+.rail a .ic{width:20px;text-align:center;font-family:var(--mono);font-size:18px;color:var(--fog)}
+.rail a.dim{opacity:.45}
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:14}
+
+main{padding:calc(var(--bar) + env(safe-area-inset-top,0px) + 20px) max(18px,env(safe-area-inset-right,0px)) calc(40px + env(safe-area-inset-bottom,0px)) calc(var(--rail) + 24px);max-width:1600px}
+
+/* hero */
+.hero{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:0;border-radius:14px;overflow:hidden;background:var(--slab);border:1px solid var(--line);margin-bottom:30px}
+.hero .shot{position:relative;aspect-ratio:16/9;background:#000 center/cover no-repeat;max-width:100%}
+.hero .shot::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(15,19,26,0) 60%,var(--slab))}
+.hero .txt{padding:26px 28px;display:flex;flex-direction:column;justify-content:center;gap:10px;min-width:0}
+.eyebrow{font-family:var(--mono);font-size:17px;letter-spacing:.2em;color:var(--sodium)}
+.hero h1{margin:0;font-size:clamp(26px,3.2vw,40px);font-weight:900;line-height:1.05;text-wrap:balance}
+.hero .jp{color:var(--fog);font-size:15px}
+.hero p{margin:4px 0 6px;color:#c2c8cf;line-height:1.6;font-size:15px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:12px;padding:4px 9px;border-radius:20px;background:var(--slab2);border:1px solid var(--line);color:#c2c8cf}
+.chip.off{border-color:rgba(127,191,138,.4);color:var(--ok)}
+.play{display:inline-flex;align-items:center;justify-content:center;gap:10px;height:46px;padding:0 26px;border-radius:23px;border:0;background:var(--sodium);color:var(--sodium-ink);font-weight:900;font-size:16px;letter-spacing:.04em;cursor:pointer;align-self:flex-start}
+.play:hover{filter:brightness(1.08)}
+.play::before{content:"";border-style:solid;border-width:7px 0 7px 11px;border-color:transparent transparent transparent currentColor}
+
+/* rows & tiles */
+.row{margin-bottom:30px}
+.row-h{display:flex;align-items:baseline;gap:12px;margin:0 0 12px}
+.row-h h2{margin:0;font-size:20px;font-weight:700}
+.row-h a{margin-left:auto;font-size:13px;color:var(--rain)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}
+.tile{position:relative;display:block;border-radius:10px;overflow:hidden;background:var(--slab);border:1px solid var(--line);transition:transform .15s,box-shadow .15s}
+.tile .img{aspect-ratio:16/9;background:#000 center/cover no-repeat;max-width:100%}
+.tile .cap{position:absolute;inset:auto 0 0;padding:26px 10px 8px;background:linear-gradient(transparent,rgba(0,0,0,.85));font-weight:700;font-size:14px;opacity:0;transition:opacity .15s}
+.tile .badge{position:absolute;top:8px;left:8px;font-family:var(--mono);font-size:15px;letter-spacing:.1em;padding:0 7px;border-radius:4px;background:var(--sodium);color:var(--sodium-ink)}
+.tile .offl{position:absolute;top:8px;right:8px;width:22px;height:22px;border-radius:50%;background:rgba(0,0,0,.6);display:grid;place-items:center;color:var(--ok);font-size:13px}
+.tile:hover{transform:translateY(-3px);box-shadow:0 10px 24px rgba(0,0,0,.5);border-color:#384252}
+.tile:hover .cap{opacity:1}
+.tile.soon{display:flex;flex-direction:column;align-items:center;justify-content:center;aspect-ratio:16/9;border-style:dashed;color:var(--fog);font-size:13px;gap:4px;text-align:center;padding:10px}
+.tile.soon b{font-family:var(--mono);font-weight:400;font-size:20px;letter-spacing:.15em;color:#5d6673}
+@media (hover:none){.tile .cap{opacity:1}}
+.empty{color:var(--fog);font-size:15px;padding:30px 0}
+.page-h{display:flex;align-items:baseline;gap:12px;margin:0 0 18px}
+.page-h h1{margin:0;font-size:28px;font-weight:900}
+.page-h span{color:var(--fog);font-size:14px}
+
+/* game page */
+.player{position:relative;border-radius:14px;overflow:hidden;background:#000;border:1px solid var(--line);aspect-ratio:16/9;max-width:100%;max-height:calc(100vh - var(--bar) - 140px);margin:0 auto}
+.player iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
+.player .cover{position:absolute;inset:0;background:#000 center/cover no-repeat;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}
+.player .cover::before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at center,rgba(0,0,0,.25),rgba(0,0,0,.75))}
+.player .cover>*{position:relative}
+.player .cover .t{font-size:clamp(22px,3vw,34px);font-weight:900}
+.pbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 4px 0}
+.pbar h1{margin:0;font-size:22px;font-weight:900;min-width:0}
+.pbar .sp{flex:1}
+.ghost{height:38px;padding:0 16px;border-radius:19px;border:1px solid var(--line);background:var(--slab);font-size:14px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center}
+.ghost:hover{border-color:#3b4555;background:var(--slab2)}
+.info{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:16px;margin:18px 0 34px}
+.card{background:var(--slab);border:1px solid var(--line);border-radius:12px;padding:18px 20px;min-width:0}
+.card h3{margin:0 0 8px;font-size:15px;font-family:var(--mono);font-weight:400;letter-spacing:.18em;color:var(--fog)}
+.card p{margin:0;line-height:1.65;color:#c9ced5;max-width:65ch}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:14px}
+.kv dt{color:var(--fog)}.kv dd{margin:0}
+
+/* offline help */
+.help{margin-top:10px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.step{background:var(--slab);border:1px solid var(--line);border-radius:12px;padding:16px 18px;min-width:0}
+.step .k{font-family:var(--mono);font-size:30px;color:var(--sodium);line-height:1}
+.step p{margin:8px 0 0;color:#c2c8cf;line-height:1.55;font-size:14px}
+footer{margin-top:40px;padding-top:18px;border-top:1px solid var(--line);color:#5d6673;font-size:12px}
+
+/* responsive */
+@media (max-width:1000px){
+  .rail{transform:translateX(-100%);box-shadow:20px 0 40px rgba(0,0,0,.5)}
+  body.nav .rail{transform:none}
+  main{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+  .hero{grid-template-columns:1fr}
+  .hero .shot::after{background:linear-gradient(180deg,rgba(15,19,26,0) 60%,var(--slab))}
+  .info{grid-template-columns:1fr}
+}
+@media (min-width:1001px){.burger{display:none}.scrim{display:none!important}}
+@media (max-width:640px){
+  .logo i{display:none}
+  .status span{display:none}
+  .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .help{grid-template-columns:1fr}
+  .hero .txt{padding:18px}
+  .player{border-radius:10px}
+}
+@media (prefers-reduced-motion:reduce){.tile,.rail{transition:none}.tile:hover{transform:none}}
+</style>
+</head>
+<body>
+<header class="top">
+  <button class="burger" id="burger" type="button" aria-label="Menü"><span></span></button>
+  <a class="logo" href="#start" aria-label="Lyrvex Games Startseite"><b>LYRVEX</b><i>GAMES</i></a>
+  <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="q" type="search" placeholder="Spiele suchen" autocomplete="off" aria-label="Spiele suchen"></label>
+  <div class="status" id="status" title="Offline-Status"><span>Online</span></div>
+</header>
+<nav class="rail" id="rail" aria-label="Kategorien"></nav>
+<div class="scrim" id="scrim" hidden></div>
+<main id="main"></main>
+
+<script>
+(function(){
+'use strict';
+var $=function(id){return document.getElementById(id);};
+var GAMES=[],OFFLINE={};
+var CATS=[['Horror','霊'],['Action','撃'],['Rätsel','謎'],['Abenteuer','旅'],['Geschicklichkeit','技'],['Rennen','走']];
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function slugCat(c){return c.toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').replace(/[^a-z0-9]+/g,'-');}
+function cover(g){return 'games/'+g.slug+'/cover.jpg';}
+function url(g){return 'games/'+g.slug+'/index.html';}
+function store(k,v){try{if(v===undefined)return JSON.parse(localStorage.getItem(k)||'null');localStorage.setItem(k,JSON.stringify(v));}catch(e){return null;}}
+function recent(){return (store('ks_recent')||[]).map(function(s){return GAMES.find(function(g){return g.slug===s;});}).filter(Boolean);}
+function markPlayed(g){var r=(store('ks_recent')||[]).filter(function(s){return s!==g.slug;});r.unshift(g.slug);store('ks_recent',r.slice(0,12));}
+function isNew(g){return (Date.now()-new Date(g.added).getTime())<1000*60*60*24*21;}
+var isTouch=matchMedia('(pointer: coarse)').matches;
+
+function tile(g){return '<a class="tile" href="#spiel-'+g.slug+'" title="'+esc(g.title)+'"><div class="img" style="background-image:url(\''+cover(g)+'\')"></div>'+(isNew(g)?'<span class="badge">NEU</span>':'')+(OFFLINE[g.slug]?'<span class="offl" title="Offline gespeichert">✓</span>':'')+'<div class="cap">'+esc(g.title)+'</div></a>';}
+function soon(){return '<div class="tile soon" aria-hidden="true"><b>BALD</b>Nächstes Spiel in Arbeit</div>';}
+function row(title,list,more,withSoon){if(!list.length)return '';return '<section class="row"><div class="row-h"><h2>'+title+'</h2>'+(more?'<a href="'+more+'">Alle ansehen</a>':'')+'</div><div class="grid">'+list.map(tile).join('')+(withSoon?soon():'')+'</div></section>';}
+function chips(g){return '<div class="chips"><span class="chip">'+esc(g.genre)+'</span><span class="chip">'+esc(g.duration)+'</span><span class="chip">'+esc(g.controls)+'</span>'+(OFFLINE[g.slug]?'<span class="chip off">Offline gespeichert</span>':'')+'</div>';}
+
+function renderRail(route){
+  var counts={};GAMES.forEach(function(g){counts[g.genre]=(counts[g.genre]||0)+1;});
+  var a=function(href,ic,label,n,dim){return '<a href="'+href+'" class="'+(route===href.slice(1)?'on ':'')+(dim?'dim':'')+'"><span class="ic">'+ic+'</span>'+label+(n!==undefined?'<span class="n">'+n+'</span>':'')+'</a>';};
+  var h=a('#start','⌂','Start')+a('#zuletzt','↺','Zuletzt gespielt',recent().length)+a('#neu','✦','Neu',GAMES.filter(isNew).length)+a('#alle','▦','Alle Spiele',GAMES.length);
+  h+='<h4>KATEGORIEN</h4>';
+  CATS.forEach(function(c){h+=a('#kategorie-'+slugCat(c[0]),c[1],c[0],counts[c[0]]||0,!counts[c[0]]);});
+  Object.keys(counts).forEach(function(k){if(!CATS.some(function(c){return c[0]===k;}))h+=a('#kategorie-'+slugCat(k),'・',k,counts[k]);});
+  h+='<h4>HILFE</h4>'+a('#offline','⇣','Offline spielen');
+  $('rail').innerHTML=h;
+}
+
+function pageStart(){
+  var feat=GAMES.slice().sort(function(a,b){return b.added.localeCompare(a.added);})[0];
+  var h='';
+  if(feat){h+='<section class="hero"><a class="shot" href="#spiel-'+feat.slug+'" style="background-image:url(\''+cover(feat)+'\')" aria-label="'+esc(feat.title)+'"></a><div class="txt"><div class="eyebrow">NEUESTES SPIEL</div><h1>'+esc(feat.title)+'</h1><div class="jp">'+esc(feat.jp||'')+'</div><p>'+esc(feat.description)+'</p>'+chips(feat)+'<a class="play" href="#spiel-'+feat.slug+'">Spielen</a></div></section>';}
+  h+=row('Zuletzt gespielt',recent().slice(0,8),'#zuletzt');
+  h+=row('Neu',GAMES.filter(isNew),'#neu',true);
+  var genres=[];GAMES.forEach(function(g){if(genres.indexOf(g.genre)<0)genres.push(g.genre);});
+  genres.forEach(function(gn){h+=row(esc(gn),GAMES.filter(function(g){return g.genre===gn;}),'#kategorie-'+slugCat(gn));});
+  h+=row('Alle Spiele',GAMES,null,true);
+  h+=helpBlock(true);
+  return h;
+}
+function pageList(title,list,sub){return '<div class="page-h"><h1>'+title+'</h1><span>'+(sub||list.length+(list.length===1?' Spiel':' Spiele'))+'</span></div>'+(list.length?'<div class="grid">'+list.map(tile).join('')+'</div>':'<p class="empty">Hier ist noch nichts. Spiele, die du öffnest, tauchen hier auf.</p>')+helpBlock(true);}
+function pageCat(slug){var c=CATS.find(function(c){return slugCat(c[0])===slug;});var name=c?c[0]:null;if(!name){var g=GAMES.find(function(g){return slugCat(g.genre)===slug;});name=g?g.genre:slug;}var list=GAMES.filter(function(g){return slugCat(g.genre)===slug;});
+  if(!list.length)return '<div class="page-h"><h1>'+esc(name)+'</h1><span>0 Spiele</span></div><p class="empty">In dieser Kategorie gibt es noch kein Spiel. Das nächste kommt bestimmt.</p>';return pageList(esc(name),list);}
+function pageGame(slug){
+  var g=GAMES.find(function(x){return x.slug===slug;});if(!g)return '<p class="empty">Dieses Spiel gibt es nicht (mehr). <a href="#start" style="color:var(--rain)">Zur Startseite</a></p>';
+  var more=GAMES.filter(function(x){return x!==g;});
+  var h='<div class="player" id="player"><div class="cover" style="background-image:url(\''+cover(g)+'\')"><div class="t">'+esc(g.title)+'</div><button class="play" id="go" type="button">Spielen</button></div></div>';
+  h+='<div class="pbar"><h1>'+esc(g.title)+'</h1><span class="sp"></span><a class="ghost" href="'+url(g)+'" id="open">Im ganzen Bildschirm öffnen</a><button class="ghost" id="fs" type="button">Vollbild</button></div>';
+  h+='<div class="info"><div class="card"><h3>ÜBER DAS SPIEL</h3><p>'+esc(g.description)+'</p></div><div class="card"><h3>INFOS</h3><dl class="kv"><dt>Kategorie</dt><dd>'+esc(g.genre)+'</dd><dt>Dauer</dt><dd>'+esc(g.duration)+'</dd><dt>Steuerung</dt><dd>'+esc(g.controls)+'</dd><dt>Offline</dt><dd>'+(OFFLINE[g.slug]?'gespeichert':'noch nicht gespeichert')+'</dd></dl></div></div>';
+  h+=more.length?row('Mehr Spiele',more,'#alle',true):'<section class="row"><div class="row-h"><h2>Mehr Spiele</h2></div><div class="grid">'+soon()+'</div></section>';
+  return h;
+}
+function helpBlock(compact){return '<section class="row" id="offline-help"><div class="row-h"><h2>Offline spielen auf iPad &amp; Handy</h2>'+(compact?'<a href="#offline">Mehr dazu</a>':'')+'</div><div class="help"><div class="step"><div class="k">1</div><p>Öffne diese Seite <b>mit Internet</b>, zum Beispiel zu Hause, in Safari.</p></div><div class="step"><div class="k">2</div><p>Tippe auf <b>Teilen</b> und dann <b>„Zum Home-Bildschirm“</b>. Lyrvex Games liegt jetzt als App auf deinem Gerät.</p></div><div class="step"><div class="k">3</div><p>Spiele mit <b>✓</b> sind gespeichert und starten danach <b>ohne Internet</b>. Neue Spiele kommen dazu, sobald du die App wieder mit Internet öffnest.</p></div></div></section>';}
+function pageOffline(){return '<div class="page-h"><h1>Offline spielen</h1></div>'+helpBlock(false)+'<div class="card" style="margin-top:4px"><h3>GUT ZU WISSEN</h3><p>iPads löschen gespeicherte Web-Daten manchmal, wenn eine App mehrere Wochen nicht geöffnet wurde. Dann einfach einmal mit Internet öffnen, und alles ist wieder da. Spielstände (zum Beispiel „Weiter: Nacht 2“) liegen nur auf dem jeweiligen Gerät.</p></div>';}
+function pageSearch(q){var t=q.toLowerCase();var list=GAMES.filter(function(g){return (g.title+' '+(g.jp||'')+' '+g.genre+' '+g.description).toLowerCase().indexOf(t)>=0;});return '<div class="page-h"><h1>Suche: „'+esc(q)+'“</h1><span>'+list.length+' Treffer</span></div>'+(list.length?'<div class="grid">'+list.map(tile).join('')+'</div>':'<p class="empty">Kein Spiel gefunden. Versuch es mit einem anderen Wort, zum Beispiel „Horror“.</p>');}
+
+var route='start';
+function render(keep){
+  var h=(location.hash||'#start').slice(1)||'start';route=h;var q=$('q').value.trim();var out;
+  if(h==='suche')out=pageSearch(q);
+  else if(h.indexOf('spiel-')===0)out=pageGame(h.slice(6));
+  else if(h.indexOf('kategorie-')===0)out=pageCat(h.slice(10));
+  else if(h==='neu')out=pageList('Neu',GAMES.filter(isNew));
+  else if(h==='alle')out=pageList('Alle Spiele',GAMES);
+  else if(h==='zuletzt')out=pageList('Zuletzt gespielt',recent());
+  else if(h==='offline')out=pageOffline();
+  else out=pageStart();
+  var y=window.scrollY;$('main').innerHTML=out;renderRail(h);closeNav();window.scrollTo(0,keep?y:0);
+  if(h.indexOf('spiel-')===0)wireGame(h.slice(6));
+}
+function wireGame(slug){var g=GAMES.find(function(x){return x.slug===slug;});if(!g)return;
+  var go=$('go'),player=$('player');
+  var start=function(){markPlayed(g);if(isTouch){location.href=url(g);return;}player.innerHTML='<iframe src="'+url(g)+'" title="'+esc(g.title)+'" allow="fullscreen; autoplay; gamepad" allowfullscreen></iframe>';setTimeout(function(){var f=player.querySelector('iframe');if(f)f.focus();},300);};
+  if(go)go.addEventListener('click',start);
+  $('open').addEventListener('click',function(){markPlayed(g);});
+  $('fs').addEventListener('click',function(){if(!player.querySelector('iframe'))start();var el=player;var rq=el.requestFullscreen||el.webkitRequestFullscreen;if(rq&&!isTouch){try{var p=rq.call(el);if(p&&p.catch)p.catch(function(){location.href=url(g);});}catch(e){location.href=url(g);}}else{markPlayed(g);location.href=url(g);}});
+}
+function openNav(){document.body.classList.add('nav');$('scrim').hidden=false;}
+function closeNav(){document.body.classList.remove('nav');$('scrim').hidden=true;}
+$('burger').addEventListener('click',function(){document.body.classList.contains('nav')?closeNav():openNav();});
+$('scrim').addEventListener('click',closeNav);
+$('q').addEventListener('input',function(){var q=this.value.trim();if(q){if(location.hash!=='#suche')location.hash='suche';else render();}else if(location.hash==='#suche')location.hash='start';});
+addEventListener('hashchange',function(){render();});
+
+// offline status
+function checkOffline(){var before=JSON.stringify(OFFLINE);if(!('caches' in window))return Promise.resolve(false);return caches.keys().then(function(keys){return Promise.all(GAMES.map(function(g){return Promise.all(keys.map(function(k){return caches.open(k).then(function(c){return c.match('games/'+g.slug+'/index.html');});})).then(function(rs){OFFLINE[g.slug]=rs.some(Boolean);});}));}).then(function(){var all=GAMES.length&&GAMES.every(function(g){return OFFLINE[g.slug];});var st=$('status');st.classList.toggle('ok',!!all);st.querySelector('span').textContent=all?'Offline bereit':(navigator.onLine?'Online':'Offline');return before!==JSON.stringify(OFFLINE);}).catch(function(){return false;});}
+function refreshSoft(changed){if(changed&&!document.querySelector('#player iframe'))render(true);}
+fetch('games.json',{cache:'no-cache'}).then(function(r){return r.json();}).then(function(d){GAMES=d.games||[];render();return checkOffline();}).then(refreshSoft).catch(function(){$('main').innerHTML='<p class="empty">Die Spieleliste konnte nicht geladen werden. Öffne die Seite einmal mit Internet, dann klappt es auch offline.</p>';});
+if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').then(function(reg){navigator.serviceWorker.ready.then(function(){if(navigator.serviceWorker.controller)navigator.serviceWorker.controller.postMessage('refresh-games');setTimeout(function(){checkOffline().then(refreshSoft);},2500);});}).catch(function(){});}
+addEventListener('online',checkOffline);addEventListener('offline',checkOffline);
+})();
+</script>
+</body>
+</html>
