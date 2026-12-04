@@ -1,6 +1,22 @@
 {
   "games": [
     {
+      "slug": "stahlkontinent",
+      "title": "Stahlkontinent",
+      "jp": "",
+      "genre": "Strategie",
+      "duration": "mehrere Stunden",
+      "controls": "Touch · Maus · Tastatur",
+      "added": "2026-12-04",
+      "description": "Großstrategie 1936–1945 auf der ganzen Weltkarte. Führe eines von 67 Ländern: Fabriken bauen, Rohstoffe handeln, Divisionen aufstellen, Flotten und Luftwaffe einsetzen, Staatsziele verfolgen. Historischer oder alternativer Verlauf. Spielstand wird auf dem Gerät gespeichert.",
+      "files": [
+        "index.html",
+        "cover.jpg",
+        "welt.json",
+        "provinzen.png"
+      ]
+    },
+    {
       "slug": "haitsu-kirisame",
       "title": "Haitsu Kirisame",
       "jp": "ハイツ霧雨",
@@ -9,7 +25,10 @@
       "controls": "Touch · Tastatur",
       "added": "2026-12-04",
       "description": "Drei Nachtschichten als Verwalter eines alten Wohnhauses. Eine Frau in 302 meldet sich jede Nacht, weil jemand vor ihrer Tür steht. Zwei Enden. Mit Kopfhörern spielen.",
-      "files": ["index.html", "cover.jpg"]
+      "files": [
+        "index.html",
+        "cover.jpg"
+      ]
     }
   ]
 }

@@ -1,6 +1,6 @@
 // Lyrvex Games offline cache.
 // Erhöhe VERSION, wenn sich Dateien geändert haben, damit alle Geräte die neue Version laden.
-const VERSION = 'lyrvex-v1';
+const VERSION = 'lyrvex-v2';
 const CORE = [
   './',
   './index.html',
