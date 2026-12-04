@@ -1,12 +1,13 @@
 // Lyrvex Games offline cache.
 // Erhöhe VERSION, wenn sich Dateien geändert haben, damit alle Geräte die neue Version laden.
-const VERSION = 'lyrvex-v2';
+const VERSION = 'lyrvex-v3';
 const CORE = [
   './',
   './index.html',
   './games.json',
   './manifest.webmanifest',
   './lib/three.min.js',
+  './lib/peerjs.min.js',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/apple-touch-icon.png'

@@ -2532,6 +2532,84 @@ function checkPending() {
   showDialog(`<h2>${{ invite: 'Bündnisangebot', peace: 'Friedensangebot', annex: 'Forderung' }[ev.type]}</h2><p>${txt}</p><div class="row"><button class="btn pri" data-act="answer" data-id="${ev.id}" data-y="1">${ev.type === 'annex' ? 'Nachgeben' : 'Annehmen'}</button><button class="btn" data-act="answer" data-id="${ev.id}" data-y="0">Ablehnen</button></div>`, true);
 }
 
+// ---- net.js
+// ================= Mehrspieler-Transport für die eigene Website =================
+// WebRTC über PeerJS (Vermittlung über den öffentlichen PeerJS-Dienst, Daten direkt zwischen den Browsern).
+// Bietet dieselbe Schnittstelle wie der room-Kanal: join(), emit(), on(), presence(), onPeers().
+// Sternform: Der Gastgeber leitet alle Nachrichten an alle weiter.
+const NET = {
+  load() {
+    if (window.Peer) return Promise.resolve(true);
+    return new Promise(res => { const s = document.createElement('script'); s.src = '../../lib/peerjs.min.js'; s.onload = () => res(!!window.Peer); s.onerror = () => res(false); document.head.appendChild(s); });
+  },
+  room() { return { web: true, join: (name, host) => netJoin('lyrvex-' + name, host) }; },
+};
+function netJoin(hostId, host) {
+  return new Promise((resolve, reject) => {
+    const PeerCls = window.Peer; if (!PeerCls) { reject({ code: 'not_permitted', message: 'Mehrspieler-Bibliothek fehlt' }); return; }
+    const peer = host ? new PeerCls(hostId) : new PeerCls();
+    const topics = new Map(), peerHs = [], errHs = [];
+    const roster = new Map(); let myId = null, myPres = {}, prev = [], hostConn = null, open = false, done = false;
+    const conns = new Map();
+    const timer = setTimeout(() => { if (!done) { done = true; reject({ code: 'upstream_error', message: 'Zeitüberschreitung beim Verbinden' }); try { peer.destroy(); } catch (e) { } } }, 20000);
+    const deliver = (topic, data, from) => { const hs = topics.get(topic); if (!hs) return; const msg = { topic, data, peer: from, by: null, isMe: from === myId, sameTab: from === myId, kind: 'viewer', guest: false }; for (const h of [...hs]) { try { h(msg); } catch (e) { console.error(e); } } };
+    const notify = () => {
+      const now = Date.now(); const old = new Map(prev.map(x => [x.peer, x]));
+      const list = [...roster.entries()].map(([p, pres]) => { const o = old.get(p); const same = o && JSON.stringify(o.presence) === JSON.stringify(pres || {});
+        return same ? o : Object.freeze({ peer: p, presence: Object.freeze({ ...(pres || {}) }), isMe: p === myId, sameTab: p === myId, by: null, kind: 'viewer', guest: false, updatedAt: now }); });
+      const joined = list.filter(x => !old.has(x.peer)), left = prev.filter(x => !roster.has(x.peer)), updated = list.filter(x => old.has(x.peer) && old.get(x.peer) !== x);
+      prev = list; if (!joined.length && !left.length && !updated.length) return;
+      const ch = { peers: list, joined, left, updated }; for (const h of [...peerHs]) { try { h(ch); } catch (e) { console.error(e); } }
+    };
+    const sendAll = (obj) => { for (const c of conns.values()) if (c.open) { try { c.send(obj); } catch (e) { } } };
+    const syncRoster = () => { sendAll({ k: 'roster', r: [...roster.entries()] }); notify(); };
+    const fail = (code, message) => { for (const h of [...errHs]) { try { h({ code, message }); } catch (e) { } } };
+    const L = {
+      web: true,
+      emit(topic, data) {
+        if (!open) return Promise.reject({ code: 'upstream_error', message: 'nicht verbunden' });
+        if (host) { sendAll({ k: 'msg', topic, data, from: myId }); deliver(topic, data, myId); }
+        else { try { hostConn.send({ k: 'msg', topic, data }); } catch (e) { return Promise.reject({ code: 'upstream_error', message: String(e) }); } }
+        return Promise.resolve();
+      },
+      on(topic, fn, onErr) { let a = topics.get(topic); if (!a) topics.set(topic, a = []); a.push(fn); if (onErr) errHs.push(onErr); return () => { const k = a.indexOf(fn); if (k >= 0) a.splice(k, 1); }; },
+      onPeers(fn, onErr) { peerHs.push(fn); if (onErr) errHs.push(onErr); setTimeout(() => { if (prev.length) fn({ peers: prev, joined: prev, left: [], updated: [] }); }, 0); return () => { const k = peerHs.indexOf(fn); if (k >= 0) peerHs.splice(k, 1); }; },
+      presence(patch) { for (const k in patch) { if (patch[k] === null) delete myPres[k]; else myPres[k] = patch[k]; }
+        if (host) { roster.set(myId, { ...myPres }); syncRoster(); } else if (hostConn && hostConn.open) hostConn.send({ k: 'pres', presence: { ...myPres } }); return Promise.resolve(); },
+      peers() { return prev; },
+      connected() { return open; },
+      leave() { try { peer.destroy(); } catch (e) { } return Promise.resolve(); },
+    };
+    peer.on('open', id => {
+      myId = id;
+      if (host) {
+        open = true; done = true; clearTimeout(timer); roster.set(myId, {}); notify(); resolve(L);
+        peer.on('connection', c => {
+          c.on('open', () => { conns.set(c.peer, c); roster.set(c.peer, roster.get(c.peer) || {}); syncRoster(); });
+          c.on('data', m => { if (!m || typeof m !== 'object') return;
+            if (m.k === 'msg' && typeof m.topic === 'string') { sendAll({ k: 'msg', topic: m.topic, data: m.data, from: c.peer }); deliver(m.topic, m.data, c.peer); }
+            else if (m.k === 'pres' && m.presence && typeof m.presence === 'object') { roster.set(c.peer, m.presence); syncRoster(); } });
+          const gone = () => { conns.delete(c.peer); if (roster.delete(c.peer)) syncRoster(); };
+          c.on('close', gone); c.on('error', gone);
+        });
+      } else {
+        hostConn = peer.connect(hostId, { reliable: true });
+        hostConn.on('open', () => { open = true; done = true; clearTimeout(timer); roster.set(myId, {}); hostConn.send({ k: 'pres', presence: { ...myPres } }); resolve(L); });
+        hostConn.on('data', m => { if (!m || typeof m !== 'object') return;
+          if (m.k === 'msg' && typeof m.topic === 'string') deliver(m.topic, m.data, m.from);
+          else if (m.k === 'roster' && Array.isArray(m.r)) { roster.clear(); for (const [p, pr] of m.r) roster.set(p, pr || {}); notify(); } });
+        hostConn.on('close', () => { open = false; roster.clear(); notify(); fail('upstream_error', 'Verbindung zum Gastgeber getrennt'); });
+      }
+    });
+    peer.on('error', err => {
+      const t = err && err.type;
+      const msg = t === 'unavailable-id' ? 'Dieser Spielcode ist schon vergeben. Nimm einen anderen.' : t === 'peer-unavailable' ? 'Kein Spiel mit diesem Code gefunden. Stimmt der Code, und hat der Gastgeber das Spiel erstellt?' : t === 'network' || t === 'server-error' || t === 'socket-error' ? 'Der Vermittlungsdienst ist gerade nicht erreichbar.' : 'Verbindungsfehler (' + (t || 'unbekannt') + ').';
+      if (!done) { done = true; clearTimeout(timer); reject({ code: 'upstream_error', message: msg }); try { peer.destroy(); } catch (e) { } }
+      else fail('upstream_error', msg);
+    });
+  });
+}
+
 // ---- mp.js
 // ================= Mehrspieler (Lockstep über den room-Kanal) =================
 // Der Gastgeber bestimmt die Reihenfolge: Schritt = [Nummer, Tageswechsel?, Befehle, Prüfsumme?].
@@ -2546,10 +2624,11 @@ const MP = {
   async openLobby() {
     showDialog(`<h2>Mehrspieler</h2><p class="hint">Verbindung wird aufgebaut …</p>`, true);
     let room = null; try { room = await window.claude?.use?.('room'); } catch (e) { room = null; }
-    if (!room) { showDialog(`<h2>Mehrspieler nicht verfügbar</h2><p>Mehrspieler funktioniert nur, wenn das Spiel auf claude.ai geöffnet ist und du angemeldet bist. Teile das Spiel über „Teilen“ mit deinen Mitspielern und gib ihnen mindestens das Recht zum Mitwirken.</p><div class="row"><button class="btn" data-act="menu">Zurück</button></div>`, true); return; }
+    if (!room && typeof NET !== 'undefined' && navigator.onLine !== false && await NET.load()) room = NET.room();
+    if (!room) { showDialog(`<h2>Mehrspieler nicht verfügbar</h2><p>Mehrspieler braucht eine Internetverbindung. Prüfe die Verbindung und versuche es erneut.</p><div class="row"><button class="btn" data-act="menu">Zurück</button></div>`, true); return; }
     this.room = room;
     const code = Math.random().toString(36).slice(2, 6);
-    showDialog(`<h2>Mehrspieler</h2><p>Erstelle ein Spiel und nenne deinen Mitspielern den Code, oder tritt einem Spiel bei. Alle brauchen Zugriff auf dieses Spiel auf claude.ai (mindestens Mitwirken).</p>
+    showDialog(`<h2>Mehrspieler</h2><p>Erstelle ein Spiel und nenne deinen Mitspielern den Code, oder tritt einem Spiel bei. ${room.web ? 'Alle öffnen Stahlkontinent auf lyrvex.github.io und geben denselben Code ein. Die Browser verbinden sich direkt miteinander.' : 'Alle brauchen Zugriff auf dieses Spiel auf claude.ai (mindestens Mitwirken).'}</p>
       <div class="list"><label class="meta" for="mpnick">Dein Name</label><input class="txt" id="mpnick" maxlength="20" placeholder="z. B. Anna">
       <label class="meta" for="mpcode">Spielcode</label><input class="txt" id="mpcode" maxlength="12" value="${code}"></div>
       <div class="row" style="margin-top:12px"><button class="btn pri" data-act="mpHost">Spiel erstellen</button><button class="btn" data-act="mpJoin">Beitreten</button><button class="btn" data-act="menu">Zurück</button></div>`, true);
@@ -2564,7 +2643,8 @@ const MP = {
     if (a === 'mpMode') { UI.gmode = ds.m; this.renderLobby(); }
   },
   async enter(code, nick, host) {
-    try { this.lobby = await this.room.join('stahl-' + code); } catch (e) { toast('Beitritt fehlgeschlagen: ' + (e.code || e.message), 'bad'); return; }
+    toast(host ? 'Spiel wird erstellt …' : 'Verbinde mit dem Gastgeber …');
+    try { this.lobby = await this.room.join('stahl-' + code, host); } catch (e) { toast('Beitritt fehlgeschlagen: ' + (e.message || e.code), 'bad'); return; }
     this.code = code; this.nick = nick; this.host = host; this.active = true; this.want = -1;
     const L = this.lobby;
     L.onPeers(ch => { this.peers = ch.peers; const me = ch.peers.find(p => p.isMe && p.sameTab); if (me) this.myPeer = me.peer; this.onPeers(ch); }, () => this.lost());
@@ -2713,7 +2793,7 @@ function b64ToBuf(b) { const s = atob(b); const u = new Uint8Array(s.length); fo
 // Tempo in Millisekunden pro Spieltag (Stufe 5 ≈ 6–7 Tage pro Sekunde)
 const SPEED_MS = [0, 2400, 1200, 600, 300, 150];
 const SAVE_KEY = 'stahlkontinent-1936-v4';
-let ACC = 0, LAST = 0;
+let ACC = 0, LAST = 0; const PANKEYS = new Set();
 
 function loadIds(url) {
   return new Promise((res, rej) => {
@@ -2760,10 +2840,11 @@ function showMenu() {
   let hasSave = false; try { hasSave = !!localStorage.getItem(SAVE_KEY); } catch (e) { }
   showDialog(`<div class="eyebrow">Großstrategie · 1. Januar 1936</div><div class="title">Stahl<span>kontinent</span></div>
   <p style="max-width:62ch">Die ganze Welt im Jahr 1936: ${G.nat.length} Staaten mit ihren Kolonien, ${NP.toLocaleString('de-DE')} Provinzen, ${ZON.length} Seezonen. Wirtschaft mit Rohstoffen und Handel, Divisionen aus eigenen Vorlagen, Flotten, Luftwaffe, Geheimdienst, Staatsziele für jedes Land, Friedenskonferenzen und Marionettenstaaten.</p>
-  <div class="row" style="margin:14px 0"><button class="btn pri" data-act="sp">Einzelspieler</button>${window.claude && window.claude.use ? '<button class="btn" data-act="mp">Mehrspieler</button>' : ''}${hasSave ? '<button class="btn" data-act="load">Spielstand laden</button>' : ''}</div>
+  <div class="row" style="margin:14px 0"><button class="btn pri" data-act="sp">Einzelspieler</button><button class="btn" data-act="mp">Mehrspieler</button>${hasSave ? '<button class="btn" data-act="load">Spielstand laden</button>' : ''}</div>
   <div class="grid2" style="gap:10px;font-size:13px">
-    <div><b>Karte</b><div class="meta">Ziehen verschiebt, zwei Finger oder Mausrad zoomen. Die Karte läuft rund um die Welt.</div></div>
-    <div><b>Truppen</b><div class="meta">Truppenmarker antippen wählt sie aus, dann das Ziel antippen. Lang drücken fügt weitere hinzu. ▢ rechts schaltet die Rahmenauswahl ein.</div></div>
+    <div><b>Karte</b><div class="meta">Mausrad oder zwei Finger zoomen. Mit einem Finger ziehen verschiebt. Die Karte läuft rund um die Welt.</div></div>
+    <div><b>Truppen am PC</b><div class="meta">Mit gedrückter linker Maustaste einen Rahmen ziehen wählt alle Truppen darin aus, Umschalt fügt hinzu. Rechtsklick schickt sie los. Rechte oder mittlere Maustaste ziehen, WASD oder Pfeiltasten verschieben die Karte.</div></div>
+    <div><b>Truppen mit Touch</b><div class="meta">Truppenmarker antippen, dann das Ziel antippen. Lang drücken fügt weitere hinzu. ▢ rechts schaltet die Rahmenauswahl ein.</div></div>
     <div><b>Zeit</b><div class="meta">Pause und Tempo oben rechts. Am PC: Leertaste und Tasten 1 bis 5, F für Staatsziele.</div></div>
     <div><b>Sicht</b><div class="meta">Fremde Truppen siehst du nur an deinen Grenzen, mit Luftüberlegenheit oder über deinen Geheimdienst.</div></div>
   </div>
@@ -2797,6 +2878,7 @@ function frame(t) {
       if (k) { R.dirty = true; UI.panelDirty = true; } if (k === 2) ACC = 0;
     } else ACC = 0;
   }
+  if (PANKEYS.size) { const v = 0.6 * dt; let dx = 0, dy = 0; for (const k of PANKEYS) { if (k === 'KeyA' || k === 'ArrowLeft') dx += v; if (k === 'KeyD' || k === 'ArrowRight') dx -= v; if (k === 'KeyW' || k === 'ArrowUp') dy += v; if (k === 'KeyS' || k === 'ArrowDown') dy -= v; } R.view.ox += dx; R.view.oy += dy; clampView(); R.dirty = true; }
   if (R.dirty) { draw(); R.dirty = false; }
   if (t - UI.lastTop > 300) { renderTop(); renderMapUI(); renderAlerts(); UI.lastTop = t; if (!$('#ftree').hidden && UI.mode === 'game') renderFocus(); }
   if (UI.panelDirty && t - UI.lastPanel > 700 && !UI.down) { renderPanel(); renderNav(); UI.lastPanel = t; UI.panelDirty = false; }
@@ -2849,9 +2931,14 @@ function longPress(sx, sy) {
   toast(`${UI.sel.length - before} hinzugefügt · ${UI.sel.length} ausgewählt`);
   if (navigator.vibrate) try { navigator.vibrate(20); } catch (e) { }
 }
-function boxSelect(x0, y0, x1, y1) {
-  const ids = []; for (const d of G.divs) { if (d.n !== ME || d.sea) continue; for (const off of offsets()) { const [x, y] = toScreen(PROV[d.p].x, PROV[d.p].y, off); if (x >= x0 && x <= x1 && y >= y0 && y <= y1) { ids.push(d.id); break; } } }
-  UI.sel = ids; toast(ids.length ? `${ids.length} Divisionen ausgewählt.` : 'Keine eigenen Truppen im Rahmen.');
+function boxSelect(x0, y0, x1, y1, add) {
+  const provs = new Set();
+  for (const h of R.hits) if (h.x < x1 && h.x + h.w > x0 && h.y < y1 && h.y + h.h > y0) provs.add(h.p);
+  const ids = []; for (const d of G.divs) { if (d.n !== ME || d.sea) continue; let inside = provs.has(d.p);
+    if (!inside) for (const off of offsets()) { const [x, y] = toScreen(PROV[d.p].x, PROV[d.p].y, off); if (x >= x0 && x <= x1 && y >= y0 && y <= y1) { inside = true; break; } }
+    if (inside) ids.push(d.id); }
+  UI.sel = add ? [...new Set([...UI.sel, ...ids])] : ids; UI.fleetSel = [];
+  if (UI.sel.length) { UI.selProv = -1; toast(`${UI.sel.length} Divisionen ausgewählt.`); } else toast('Keine eigenen Truppen im Rahmen.');
 }
 function bindInput() {
   const cv = R.cv; const pts = new Map(); let drag = null, pinch = null, box = null, lpTimer = 0;
@@ -2861,8 +2948,9 @@ function bindInput() {
     cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
     if (pts.size === 1) {
       drag = { x: e.offsetX, y: e.offsetY, sx: e.offsetX, sy: e.offsetY, moved: false, btn: e.button, shift: e.shiftKey || e.ctrlKey || e.metaKey, long: false, touch: e.pointerType !== 'mouse' };
-      if ((drag.shift && e.pointerType === 'mouse') || UI.selTool) box = { x0: e.offsetX, y0: e.offsetY, x1: e.offsetX, y1: e.offsetY };
-      clearTimeout(lpTimer); if (!box && e.button === 0) lpTimer = setTimeout(() => { if (drag && !drag.moved && pts.size === 1) { drag.long = true; longPress(drag.sx, drag.sy); } }, 480);
+      const mouseBox = e.pointerType === 'mouse' && e.button === 0 && UI.mode === 'game';
+      if (mouseBox || UI.selTool) box = { x0: e.offsetX, y0: e.offsetY, x1: e.offsetX, y1: e.offsetY, live: false };
+      clearTimeout(lpTimer); if (!box && e.button === 0 && e.pointerType !== 'mouse') lpTimer = setTimeout(() => { if (drag && !drag.moved && pts.size === 1) { drag.long = true; longPress(drag.sx, drag.sy); } }, 480);
     } else if (pts.size === 2) { clearTimeout(lpTimer); const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 }; if (drag) drag.moved = true; box = null; }
   });
   cv.addEventListener('pointermove', e => {
@@ -2873,14 +2961,15 @@ function bindInput() {
     if (!drag) return;
     const dx = e.offsetX - drag.x, dy = e.offsetY - drag.y;
     if (Math.abs(e.offsetX - drag.sx) + Math.abs(e.offsetY - drag.sy) > (drag.touch ? 10 : 6)) { drag.moved = true; clearTimeout(lpTimer); }
-    if (box) { box.x1 = e.offsetX; box.y1 = e.offsetY; drawBox(box); return; }
+    if (box) { box.x1 = e.offsetX; box.y1 = e.offsetY; if (drag.moved) { box.live = true; drawBox(box); } return; }
     if (drag.moved) { R.view.ox += dx; R.view.oy += dy; clampView(); R.dirty = true; }
     drag.x = e.offsetX; drag.y = e.offsetY;
   });
   const up = e => {
     pts.delete(e.pointerId); clearTimeout(lpTimer);
     if (box && drag) { const x0 = Math.min(box.x0, box.x1), x1 = Math.max(box.x0, box.x1), y0 = Math.min(box.y0, box.y1), y1 = Math.max(box.y0, box.y1);
-      if (x1 - x0 > 8 && UI.mode === 'game') boxSelect(x0, y0, x1, y1); else mapTap(e.offsetX, e.offsetY, false, true);
+      if (box.live && (x1 - x0 > 6 || y1 - y0 > 6) && UI.mode === 'game') boxSelect(x0, y0, x1, y1, drag.shift);
+      else if (e.type === 'pointerup') mapTap(e.offsetX, e.offsetY, false, drag.shift);
       box = null; drag = null; R.dirty = true; renderMapUI(); return; }
     if (drag && !drag.moved && !drag.long && pts.size === 0 && e.type === 'pointerup') { mapTap(e.offsetX, e.offsetY, drag.btn === 2, drag.shift); renderMapUI(); }
     if (pts.size === 0) { drag = null; pinch = null; } if (pts.size < 2) pinch = null;
@@ -2896,8 +2985,11 @@ function bindInput() {
   document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b) return; if (b.tagName === 'INPUT' && b.type !== 'checkbox') return; act(b.dataset.act, b.dataset, b); });
   document.addEventListener('change', e => { const b = e.target; if (b.dataset && b.dataset.act === 'tplName') cmd({ t: 'tplSet', i: +b.dataset.i, name: b.value }); });
   document.addEventListener('input', e => { const b = e.target; if (b.dataset && b.dataset.act === 'dipQ') { UI.dipQ = b.value; clearTimeout(UI._qt); UI._qt = setTimeout(() => { const pos = b.selectionStart; b.blur(); renderPanel(); const nb = $('#dipq'); if (nb) { nb.focus(); nb.setSelectionRange(pos, pos); } }, 300); } });
+  addEventListener('blur', () => PANKEYS.clear());
+  document.addEventListener('keyup', e => PANKEYS.delete(e.code));
   document.addEventListener('keydown', e => {
     if (/INPUT|SELECT/.test(e.target.tagName)) return;
+    if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code) && !e.ctrlKey && !e.metaKey) { PANKEYS.add(e.code); e.preventDefault(); return; }
     if (e.code === 'Space' && UI.mode === 'game') { e.preventDefault(); act('pause', {}); }
     else if (/^Digit[1-5]$/.test(e.code) && UI.mode === 'game') act('speed', { v: e.code.slice(5) });
     else if (e.key === 'Escape') { if (!$('#ftree').hidden) $('#ftree').hidden = true; else if (UI.tab) openTab(UI.tab); else { UI.sel = []; UI.fleetSel = []; UI.selProv = -1; UI.pickMode = null; R.dirty = true; } }
